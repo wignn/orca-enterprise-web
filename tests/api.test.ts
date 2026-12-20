@@ -288,6 +288,70 @@ test("createTicketHandler mints uncached tickets, enforces origin, and sanitizes
   expect(await r5.json()).toEqual({ code: "quota" });
 });
 
+test("createTicketHandler validates Origin against Host and X-Forwarded-Host when standalone binds 0.0.0.0", async () => {
+  const handler = createTicketHandler(
+    () => "test",
+    () => ({
+      ws: {
+        async createTicket() {
+          return {
+            ticket: "ticket-docker",
+            ws_url: "wss://stream.example.org/ws",
+          };
+        },
+      },
+    }),
+    "wss://default.example.org/api/v1/ws",
+  );
+
+  const okHost = await handler(
+    new Request("http://0.0.0.0:5000/api/market/ws-ticket", {
+      method: "POST",
+      headers: {
+        Host: "localhost:5000",
+        Origin: "http://localhost:5000",
+        "Sec-Fetch-Site": "same-origin",
+      },
+    }),
+  );
+  expect(okHost.status).toBe(200);
+
+  const okProxy = await handler(
+    new Request("http://0.0.0.0:5000/api/market/ws-ticket", {
+      method: "POST",
+      headers: {
+        Host: "orca-web:5000",
+        "X-Forwarded-Host": "orca.example.com:443, proxy-internal:8080",
+        Origin: "https://orca.example.com",
+      },
+    }),
+  );
+  expect(okProxy.status).toBe(200);
+
+  const badOrigin = await handler(
+    new Request("http://0.0.0.0:5000/api/market/ws-ticket", {
+      method: "POST",
+      headers: {
+        Host: "localhost:5000",
+        Origin: "https://evil.example",
+      },
+    }),
+  );
+  expect(badOrigin.status).toBe(403);
+
+  const badFetchSite = await handler(
+    new Request("http://0.0.0.0:5000/api/market/ws-ticket", {
+      method: "POST",
+      headers: {
+        Host: "localhost:5000",
+        Origin: "http://localhost:5000",
+        "Sec-Fetch-Site": "cross-site",
+      },
+    }),
+  );
+  expect(badFetchSite.status).toBe(403);
+});
+
 test("news preserves publisher logos as contain, ranks editorial media first, falls back to getLatest, and refuses cache downgrade", async () => {
   let latestCalls = 0;
   let getNewsMode: "empty" | "rich" = "empty";

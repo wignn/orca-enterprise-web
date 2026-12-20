@@ -402,11 +402,39 @@ function safeWsUrl(candidate: unknown, fallback: string) {
   }
 }
 
+function normalizedHost(raw: string, protocol: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s/\\@]/.test(trimmed)) return null;
+  try {
+    return new URL(`${protocol}//${trimmed}`).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function sameOrigin(request: Request) {
+  if (request.headers.get("sec-fetch-site")?.toLowerCase() === "cross-site") {
+    return false;
+  }
   const origin = request.headers.get("origin");
   if (!origin) return true;
   try {
-    return new URL(origin).host === new URL(request.url).host;
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") {
+      return false;
+    }
+    const forwardedHost = request.headers
+      .get("x-forwarded-host")
+      ?.split(",")[0]
+      ?.trim();
+    const rawHost =
+      forwardedHost ||
+      request.headers.get("host")?.trim() ||
+      new URL(request.url).host;
+    const expectedHost = normalizedHost(rawHost, originUrl.protocol);
+    return (
+      expectedHost !== null && originUrl.host.toLowerCase() === expectedHost
+    );
   } catch {
     return false;
   }
